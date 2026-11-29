@@ -1,0 +1,14 @@
+name: "compliance-rewrite"
+title: "广告法极限词合规改写"
+trigger_intents:
+  - "compliance_violation"
+estimated_tokens: 150
+sop_steps:
+  - "移除所有极限绝对词、医疗功效擦边词与虚假承诺表达"
+  - "改为基于成分、规格、肤感与售后规则的客观描述"
+script_templates:
+  - "这款{product_name}（{spec}）配方添加了{ingredients}，适合日常{benefits}护理使用，支持正规售后保障。"
+action_cues:
+  - "展示包装成分表与质检相关信息"
+guardrail_notes:
+  - "必须通过 Aho-Corasick 违禁词双轮确定性校验"
