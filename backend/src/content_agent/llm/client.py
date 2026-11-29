@@ -40,13 +40,15 @@ class MockRuleLlmClient:
         product = payload.product_data
         ingredients = "、".join(product.ingredients[:2]) or "核心护肤成分"
         benefits = "、".join(product.benefits[:2]) or "日常修护保湿"
+        clean_benefit = matched_benefit.rstrip("。！! ")
 
-        if "价格" in focus_topic or "negative_price" in {
-            tag for skill in skills for tag in skill.trigger_intents
-        } and any("价格" in m or "贵" in m for m in payload.danmaku_data.recent_30s_messages):
+        if "价格" in focus_topic or (
+            not focus_topic
+            and any("价格" in m or "贵" in m for m in payload.danmaku_data.recent_30s_messages)
+        ):
             script = (
                 f"很多宝宝关心价格，这款{product.product_name}是{product.spec}装，"
-                f"核心添加{ingredients}，{matched_benefit}，"
+                f"核心添加{ingredients}，{clean_benefit}，"
                 "按日常早晚用量折算下来性价比很实在，今天直播间还配合专场礼遇。"
             )
         elif "小样" in focus_topic:
@@ -57,12 +59,12 @@ class MockRuleLlmClient:
         elif "对比" in focus_topic or "大牌" in focus_topic:
             script = (
                 f"有宝宝问和专柜大牌比怎么样，这款{product.product_name}把核心精力放在"
-                f"{ingredients}复配上，{matched_benefit}，直播间价格更亲民适合日常坚持用。"
+                f"{ingredients}复配上，{clean_benefit}，直播间价格更亲民适合日常坚持用。"
             )
         elif focus_topic:
             script = (
-                f"很多宝宝在问{focus_topic}能不能用，这款{product.product_name}特意添加了{ingredients}，"
-                f"{matched_benefit}。"
+                f"很多宝宝在问{focus_topic}，这款{product.product_name}特意添加了{ingredients}，"
+                f"{clean_benefit}。"
             )
         else:
             script = (
