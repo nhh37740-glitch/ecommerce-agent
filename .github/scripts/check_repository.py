@@ -21,6 +21,7 @@ SECRET_PATTERNS = (
     re.compile(rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"),
     re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
     re.compile(rb"\bgithub_pat_[A-Za-z0-9_]{50,}\b"),
+    re.compile(rb"\bsk-(?:or-v1-|proj-)?[A-Za-z0-9_-]{20,}\b"),
 )
 
 

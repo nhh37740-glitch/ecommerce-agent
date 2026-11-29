@@ -38,6 +38,8 @@ class DecisionDebug(BaseModel):
 
     storage_mode: str
     llm_provider: str
+    llm_model: str = "rule-mock"
+    llm_fallback_used: bool = False
     context_summary: str
     raw_danmaku_count: int
     unique_danmaku_count: int
@@ -72,6 +74,7 @@ class ContentAgentOrchestrator:
         llm_client: MockRuleLlmClient | OpenAICompatibleLlmClient | None = None,
         skill_registry: ProgressiveSkillRegistry | None = None,
         node_timeout_seconds: float = 5.0,
+        llm_node_timeout_seconds: float | None = None,
     ) -> None:
         self.rules = rules or load_decision_rules()
         self.products = products or load_products_catalog()
@@ -80,6 +83,12 @@ class ContentAgentOrchestrator:
         self.llm = llm_client or build_llm_client()
         self.skill_registry = skill_registry or ProgressiveSkillRegistry()
         self.node_timeout = node_timeout_seconds
+        if llm_node_timeout_seconds is not None:
+            self.llm_node_timeout = llm_node_timeout_seconds
+        elif isinstance(self.llm, OpenAICompatibleLlmClient):
+            self.llm_node_timeout = max(self.node_timeout, self.llm.timeout_seconds + 2.0)
+        else:
+            self.llm_node_timeout = self.node_timeout
 
         self.context_manager = SlidingWindowContextManager(
             self.storage,
@@ -96,11 +105,16 @@ class ContentAgentOrchestrator:
         node_name: str,
         coro: Awaitable[T],
         fallback_factory: Callable[[], T],
+        *,
+        timeout_seconds: float | None = None,
+        detail_formatter: Callable[[T], str] | None = None,
     ) -> T:
         start = perf_counter()
+        effective_timeout = self.node_timeout if timeout_seconds is None else timeout_seconds
         try:
-            result = await asyncio.wait_for(coro, timeout=self.node_timeout)
-            trace.record_span(node_name, start, status="ok")
+            result = await asyncio.wait_for(coro, timeout=effective_timeout)
+            detail = detail_formatter(result) if detail_formatter is not None else ""
+            trace.record_span(node_name, start, status="ok", detail=detail)
             return result
         except Exception as exc:
             trace.record_span(node_name, start, status="fallback", detail=str(exc))
@@ -239,6 +253,8 @@ class ContentAgentOrchestrator:
                 debug=DecisionDebug(
                     storage_mode=self.storage.backend_mode,
                     llm_provider=self.llm.provider_name,
+                    llm_model=self.llm.model_name,
+                    llm_fallback_used=False,
                     context_summary=context.compressed_summary,
                     raw_danmaku_count=context.raw_message_count,
                     unique_danmaku_count=context.unique_message_count,
@@ -311,10 +327,20 @@ class ContentAgentOrchestrator:
                     f"适合关注{'、'.join(payload.product_data.benefits[:2]) or '日常护理'}的宝宝。"
                 ),
                 reasoning="selling_point_fallback",
+                llm_model="rule-mock",
+                llm_fallback_used=True,
+            ),
+            timeout_seconds=self.llm_node_timeout,
+            detail_formatter=lambda item: (
+                f"model={item.llm_model}, fallback={item.llm_fallback_used}"
             ),
         )
         selling_ms = trace.build_trace().spans[-1].duration_ms
-        emit("selling_point_builder", f"卖点锚点={draft.matched_anchor}", selling_ms)
+        emit(
+            "selling_point_builder",
+            f"卖点锚点={draft.matched_anchor} | model={draft.llm_model}",
+            selling_ms,
+        )
 
         # 7. Deterministic Ad-Law Compliance Guardrail
         comp_start = perf_counter()
@@ -403,6 +429,8 @@ class ContentAgentOrchestrator:
             debug=DecisionDebug(
                 storage_mode=self.storage.backend_mode,
                 llm_provider=self.llm.provider_name,
+                llm_model=draft.llm_model,
+                llm_fallback_used=draft.llm_fallback_used,
                 context_summary=context.compressed_summary,
                 raw_danmaku_count=context.raw_message_count,
                 unique_danmaku_count=context.unique_message_count,

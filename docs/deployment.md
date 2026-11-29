@@ -12,12 +12,25 @@
 
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `mock` | 设为 `mock` 可零密钥运行；设为 `openai` 启用 OpenAI 兼容接口 |
-| `LLM_API_KEY` | `your-api-key-here` | OpenAI / DeepSeek / 通义千问兼容密钥（仅本地 `.env` 使用） |
-| `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容接口地址 |
-| `LLM_MODEL` | `gpt-4o-mini` | 模型名称 |
+| `LLM_PROVIDER` | `mock` | 设为 `mock` 零密钥运行；设为 `openrouter` 或 `openai` 启用真实大模型 |
+| `LLM_API_KEY` | `your-api-key-here` | OpenRouter / OpenAI / DeepSeek 等兼容密钥（仅本地 `.env` 使用） |
+| `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | 模型接口地址（`openrouter` 模式默认 `https://openrouter.ai/api/v1`） |
+| `LLM_MODEL` | `baidu/ernie-5.5-flash-preview:free` | 主模型名称（`openrouter` 模式默认可用 `:free` 模型） |
+| `LLM_FALLBACK_MODELS` | `google/gemma-4-26b-a4b-it:free,openrouter/free` | 逗号分隔的备选模型列表，主模型限流或不可用时自动级联切换 |
+| `LLM_TIMEOUT_SECONDS` | `20` | 单次大模型请求超时秒数；DAG 节点会自动留出冗余等待时间 |
 | `REDIS_URL` | `redis://localhost:6379/0` | 留空或不可达时自动降级为内存双模 |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | 前端开发环境代理目标地址 |
+
+示例（启用 OpenRouter 免费模型时写入本地 `.env`，后端与 CLI 会自动加载）：
+
+```env
+LLM_PROVIDER=openrouter
+LLM_API_KEY=your-api-key-here
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=baidu/ernie-5.5-flash-preview:free
+LLM_FALLBACK_MODELS=google/gemma-4-26b-a4b-it:free,openrouter/free
+LLM_TIMEOUT_SECONDS=20
+```
 
 ## 3. 快速启动步骤
 

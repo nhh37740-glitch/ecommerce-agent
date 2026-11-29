@@ -38,7 +38,10 @@ async def _run_demo(
     print(f"=== ContentAgent 演示: {title} ===")
     print(json.dumps(result.output.model_dump(by_alias=True), ensure_ascii=False, indent=2))
     print(
-        f"\n[Trace] run_id={result.trace.run_id} | cache_hit={result.trace.cache_hit} | "
+        f"\n[Trace] run_id={result.trace.run_id} | "
+        f"llm={result.debug.llm_provider}:{result.debug.llm_model} | "
+        f"fallback={result.debug.llm_fallback_used} | "
+        f"cache_hit={result.trace.cache_hit} | "
         f"skills={result.trace.loaded_skills} | tokens_saved={result.debug.tokens_saved} | "
         f"conflict={result.debug.conflict_detected}"
     )

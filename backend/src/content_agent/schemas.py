@@ -114,4 +114,5 @@ class HealthResponse(BaseModel):
     version: str = "0.1.0"
     storage_mode: str = "memory_fallback"
     llm_provider: str = "mock"
+    llm_model: str = "rule-mock"
     prohibited_word_count: int = 0
