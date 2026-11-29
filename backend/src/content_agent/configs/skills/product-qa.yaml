@@ -1,0 +1,19 @@
+name: "product-qa"
+title: "商品成分与适用性答疑"
+trigger_intents:
+  - "question"
+  - "ingredient"
+  - "skin_type"
+  - "sample_request"
+estimated_tokens: 180
+sop_steps:
+  - "先直接点明弹幕高频关注问题（如肤质/成分/小样），建立主播在线互动感"
+  - "结合商品核心成分与具体功效解释为什么适用，避免空泛夸大"
+  - "配合拿起商品展示成分表或质地的动作增强可信度"
+script_templates:
+  - "很多宝宝在问{topic}，这款{product_name}特意添加了{ingredients}，就是针对这类需求设计的，{benefit_detail}。"
+action_cues:
+  - "拿起产品展示成分表"
+  - "近景展示质地与吸收效果"
+guardrail_notes:
+  - "禁止使用根治、100%有效、绝对安全等极限或医疗用语"

@@ -41,4 +41,4 @@ def test_trace_context_and_planned_skills() -> None:
     assert trace.loaded_skills == ["product-qa"]
     assert len(trace.spans) == 1
     assert trace.spans[0].node == "interaction_analyzer"
-    assert len(PLANNED_SKILLS) == 4
+    assert len(PLANNED_SKILLS) == 5

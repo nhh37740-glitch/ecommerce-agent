@@ -23,11 +23,11 @@ class ModuleDescriptor:
 
 
 CORE_MODULES: tuple[ModuleDescriptor, ...] = (
-    ModuleDescriptor("structure_engine", "直播内容结构引擎", "planned"),
-    ModuleDescriptor("compliance_guardrail", "内容合规约束模块", "planned"),
-    ModuleDescriptor("selling_point_builder", "商品成交卖点拆解模块", "planned"),
-    ModuleDescriptor("interaction_analyzer", "互动理解与内容调整模块", "planned"),
-    ModuleDescriptor("decision_orchestrator", "决策融合中枢与提词模块", "planned"),
+    ModuleDescriptor("structure_engine", "直播内容结构引擎", "implemented"),
+    ModuleDescriptor("compliance_guardrail", "内容合规约束模块", "implemented"),
+    ModuleDescriptor("selling_point_builder", "商品成交卖点拆解模块", "implemented"),
+    ModuleDescriptor("interaction_analyzer", "互动理解与内容调整模块", "implemented"),
+    ModuleDescriptor("decision_orchestrator", "决策融合中枢与提词模块", "implemented"),
 )
 
 

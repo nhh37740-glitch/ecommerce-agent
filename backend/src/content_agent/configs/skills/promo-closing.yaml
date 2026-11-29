@@ -1,0 +1,16 @@
+name: "promo-closing"
+title: "促单收口与福利引导"
+trigger_intents:
+  - "purchase_intent"
+  - "stage_closing"
+  - "low_conversion"
+estimated_tokens: 175
+sop_steps:
+  - "结合当前转化与点击趋势，给出明确的下单指引与时间窗口"
+  - "用一句话复述最核心卖点后立即引导点击购物车链接"
+script_templates:
+  - "当前在线人数较多，{product_name}主打{benefits}，喜欢这支的宝宝可以点击下方购物车1号链接查看本场礼遇，按需加购拍下。"
+action_cues:
+  - "手指屏幕下方购物车并示意1号链接"
+guardrail_notes:
+  - "禁止使用仅限最后10秒、今天不买就亏了、闭眼入等诱导违禁词"

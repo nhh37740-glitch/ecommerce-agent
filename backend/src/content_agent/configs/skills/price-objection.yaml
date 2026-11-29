@@ -1,0 +1,16 @@
+name: "price-objection"
+title: "价格异议与价值锚点拆解"
+trigger_intents:
+  - "negative_price"
+  - "comparison"
+estimated_tokens: 195
+sop_steps:
+  - "正面承接价格或大牌对比反馈，不回避、不贬低竞品"
+  - "拆解规格容量、核心活性成分与单次使用成本，重塑价值锚点"
+  - "给出当前直播间可核对的赠品或套装权益"
+script_templates:
+  - "看到有宝宝反馈价格，这款{product_name}是{spec}浓缩配方，含{ingredients}，按日常用量日均成本可控，现在拍下还有直播间专场礼遇。"
+action_cues:
+  - "对比正装容量并展示搭配赠品"
+guardrail_notes:
+  - "禁止使用全网最低价、秒杀大牌、吊打等违规比较或极限词"

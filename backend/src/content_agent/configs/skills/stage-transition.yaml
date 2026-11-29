@@ -1,0 +1,15 @@
+name: "stage-transition"
+title: "直播阶段衔接与节奏过渡"
+trigger_intents:
+  - "stage_transition"
+  - "general"
+estimated_tokens: 160
+sop_steps:
+  - "提示主播当前阶段进度，平滑衔接至下一环节"
+  - "在节奏切换时顺带承接一条公屏互动问题维持停留"
+script_templates:
+  - "接下来我们即将进入下一环节，大家对{product_name}的{benefits}还有疑问可以先打在公屏上，主播边演示边带大家看重点。"
+action_cues:
+  - "整理桌面主推品并提示下一环节节奏"
+guardrail_notes:
+  - "保持节奏自然过渡，不硬切忽略高优刷屏问题"
