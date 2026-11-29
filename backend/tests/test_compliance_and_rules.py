@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from content_agent.config_loader import (
     load_decision_rules,
     load_products_catalog,
@@ -44,6 +47,14 @@ def test_compliance_longest_match_and_rewrite() -> None:
     assert "直播间专属优惠价" in result.safe_text
 
 
+def test_compliance_blocks_block_severity_terms() -> None:
+    guardrail = RuleComplianceGuardrail()
+    result = guardrail.inspect("这款产品可以根治皮肤问题")
+    assert result.status == "拦截"
+    assert [hit.term for hit in result.hits] == ["根治"]
+    assert "已拦截" in result.safe_text
+
+
 def test_compliance_blocks_when_replacement_still_unsafe(tmp_path: Path) -> None:
     custom_yaml = tmp_path / "prohibited.yaml"
     custom_yaml.write_text(
@@ -51,7 +62,7 @@ def test_compliance_blocks_when_replacement_still_unsafe(tmp_path: Path) -> None
             'version: "1.0"\n'
             "terms:\n"
             '  - { term: "神效", category: "false_promises", '
-            'severity: "block", replacement: "神效" }\n'
+            'severity: "rewrite", replacement: "神效" }\n'
         ),
         encoding="utf-8",
     )
@@ -59,6 +70,18 @@ def test_compliance_blocks_when_replacement_still_unsafe(tmp_path: Path) -> None
     result = guardrail.inspect("这款产品具有神效")
     assert result.status == "拦截"
     assert "已拦截" in result.safe_text
+
+
+def test_invalid_or_empty_prohibited_yaml_is_rejected(tmp_path: Path) -> None:
+    empty_yaml = tmp_path / "empty.yaml"
+    empty_yaml.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError):
+        RuleComplianceGuardrail(config_path=empty_yaml)
+
+    empty_terms_yaml = tmp_path / "empty_terms.yaml"
+    empty_terms_yaml.write_text('version: "1.0"\nterms: []\n', encoding="utf-8")
+    with pytest.raises(ValidationError):
+        RuleComplianceGuardrail(config_path=empty_terms_yaml)
 
 
 def test_decision_rules_and_product_catalog_loading(tmp_path: Path) -> None:

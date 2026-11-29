@@ -22,7 +22,7 @@ class ProhibitedWordsConfig(BaseModel):
 
     version: str = "1.0"
     description: str = ""
-    terms: list[ProhibitedTermEntry] = Field(default_factory=list)
+    terms: list[ProhibitedTermEntry] = Field(..., min_length=1)
 
 
 class ScoringWeights(BaseModel):
@@ -89,7 +89,9 @@ class ProductsConfig(BaseModel):
 def _read_yaml(path: Path) -> dict:
     with path.open("r", encoding="utf-8") as fh:
         loaded = yaml.safe_load(fh)
-    return loaded if isinstance(loaded, dict) else {}
+    if not isinstance(loaded, dict):
+        raise ValueError(f"配置文件根节点必须为映射对象: {path}")
+    return loaded
 
 
 def load_prohibited_words(path: Path | None = None) -> ProhibitedWordsConfig:

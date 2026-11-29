@@ -138,6 +138,14 @@ class RuleComplianceGuardrail:
                 hits=[],
             )
 
+        if any(hit.severity == "block" for hit in hits):
+            return ComplianceResult(
+                original_text=text,
+                safe_text="该表述涉及高风险违禁宣称，已拦截，请结合产品实际参数做客观介绍。",
+                status="拦截",
+                hits=hits,
+            )
+
         parts: list[str] = []
         cursor = 0
         for hit in hits:
