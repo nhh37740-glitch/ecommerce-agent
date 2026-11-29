@@ -19,6 +19,8 @@ class SellingPointDraft:
     action_cue: str
     suggested_script: str
     reasoning: str
+    llm_model: str = "rule-mock"
+    llm_fallback_used: bool = False
 
 
 class SellingPointEngine:
@@ -106,4 +108,6 @@ class SellingPointEngine:
             action_cue=draft.action_suggestion,
             suggested_script=draft.suggested_script,
             reasoning=draft.reasoning,
+            llm_model=draft.llm_model or self._llm.model_name,
+            llm_fallback_used=draft.fallback_used,
         )

@@ -57,6 +57,7 @@ def create_app(orchestrator: ContentAgentOrchestrator | None = None) -> FastAPI:
             version=__version__,
             storage_mode=agent.storage.backend_mode,
             llm_provider=agent.llm.provider_name,
+            llm_model=agent.llm.model_name,
             prohibited_word_count=agent.guardrail.term_count,
         )
 

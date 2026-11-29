@@ -52,6 +52,8 @@ export interface DecisionTrace {
 export interface DecisionDebug {
   storage_mode: string;
   llm_provider: string;
+  llm_model?: string;
+  llm_fallback_used?: boolean;
   context_summary: string;
   raw_danmaku_count: number;
   unique_danmaku_count: number;
@@ -88,6 +90,7 @@ export interface HealthStatus {
   version: string;
   storage_mode: string;
   llm_provider: string;
+  llm_model?: string;
   prohibited_word_count: number;
 }
 
