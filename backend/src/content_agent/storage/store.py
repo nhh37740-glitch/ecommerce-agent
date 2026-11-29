@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections import Counter
 from dataclasses import dataclass
 from time import time
 from typing import Any
@@ -11,18 +12,25 @@ from redis.asyncio import Redis
 from content_agent.schemas import AgentInput, AgentOutput, DecisionTrace
 
 
-def build_semantic_signature(payload: AgentInput) -> str:
-    """构建用于语义缓存查重的标准化请求签名（含阶段进度分桶与转化指标）。"""
-    unique_msgs = sorted(
-        {m.strip() for m in payload.danmaku_data.recent_30s_messages if m.strip()}
+def build_semantic_signature(payload: AgentInput, burst_threshold: int = 3) -> str:
+    """构建包含阶段、SKU、进度分桶、转化率、刷屏状态与词频计数的缓存签名。"""
+    messages = [m.strip() for m in payload.danmaku_data.recent_30s_messages if m.strip()]
+    msg_counts = Counter(messages)
+    hot_counts = payload.danmaku_data.sentiment_analysis.hot_keywords
+    max_mentions = max(
+        [0, *msg_counts.values(), *hot_counts.values()],
     )
-    hot = sorted(payload.danmaku_data.sentiment_analysis.hot_keywords.keys())
+    burst_flag = "burst1" if max_mentions >= burst_threshold else "burst0"
+
     ratio = payload.live_state.elapsed_seconds / payload.live_state.planned_duration_seconds
     progress_quartile = min(3, int(ratio * 4))
+    hot_part = ",".join(f"{k}:{v}" for k, v in sorted(hot_counts.items()))
+    msg_part = "/".join(f"{k}:{v}" for k, v in sorted(msg_counts.items())[:6])
+
     return (
         f"{payload.live_state.current_stage}|{payload.product_data.sku_id}|"
-        f"q{progress_quartile}|{payload.backend_metrics.conversion_rate}|"
-        f"{','.join(hot)}|{'/'.join(unique_msgs[:6])}"
+        f"q{progress_quartile}|{burst_flag}|{payload.backend_metrics.conversion_rate}|"
+        f"{hot_part}|{msg_part}"
     )
 
 
@@ -40,25 +48,30 @@ def _jaccard(left: set[str], right: set[str]) -> float:
     return len(left & right) / union if union else 0.0
 
 
+def _signature_header(signature: str) -> tuple[str, ...]:
+    """提取必须严格一致的决策边界前缀（阶段/SKU/进度分桶/刷屏状态/转化率）。"""
+    parts = signature.split("|", 5)
+    return tuple(parts[:5])
+
+
 @dataclass
 class _CacheEntry:
     signature: str
-    stage: str
-    sku_id: str
+    header: tuple[str, ...]
     grams: set[str]
     output: AgentOutput
     expires_at: float
 
 
 class InMemorySemanticCache:
-    """本地内存语义缓存，支持精确签名与二元字符相似度匹配。"""
+    """本地内存语义缓存，支持精确签名与同决策边界内的二元字符相似度匹配。"""
 
-    def __init__(self, similarity_threshold: float = 0.82) -> None:
+    def __init__(self, similarity_threshold: float = 0.85) -> None:
         self._items: dict[str, _CacheEntry] = {}
         self._threshold = similarity_threshold
 
     async def get(self, key: str) -> AgentOutput | None:
-        """读取精确命中或语义相似命中的缓存结果。"""
+        """读取精确命中或同边界语义相似命中的缓存结果。"""
         now = time()
         expired = [k for k, entry in self._items.items() if entry.expires_at <= now]
         for k in expired:
@@ -67,16 +80,15 @@ class InMemorySemanticCache:
         if key in self._items:
             return self._items[key].output
 
-        parts = key.split("|", 2)
-        if len(parts) < 2:
+        header = _signature_header(key)
+        if len(header) < 5:
             return None
-        stage, sku_id = parts[0], parts[1]
         query_grams = _char_bigrams(key)
 
         best_score = 0.0
         best_output: AgentOutput | None = None
         for entry in self._items.values():
-            if entry.stage != stage or entry.sku_id != sku_id:
+            if entry.header != header:
                 continue
             score = _jaccard(query_grams, entry.grams)
             if score >= self._threshold and score > best_score:
@@ -86,13 +98,9 @@ class InMemorySemanticCache:
 
     async def set(self, key: str, value: AgentOutput, ttl_seconds: int = 30) -> None:
         """写入语义缓存条目。"""
-        parts = key.split("|", 2)
-        stage = parts[0] if len(parts) > 0 else ""
-        sku_id = parts[1] if len(parts) > 1 else ""
         self._items[key] = _CacheEntry(
             signature=key,
-            stage=stage,
-            sku_id=sku_id,
+            header=_signature_header(key),
             grams=_char_bigrams(key),
             output=value,
             expires_at=time() + max(1, ttl_seconds),
@@ -212,7 +220,16 @@ class DualModeStorage:
             self.backend_mode = "memory_fallback"
 
     async def get_recent(self, session_id: str, limit: int = 5) -> list[dict[str, Any]]:
-        """读取近期会话记忆。"""
+        """优先从 Redis 读取近期会话记忆，不可用时回退到本地内存存储。"""
+        client = await self._get_redis()
+        if client is not None:
+            try:
+                redis_key = f"content_agent:history:{session_id}"
+                raw_items = await client.lrange(redis_key, 0, max(0, limit - 1))
+                if raw_items:
+                    return [json.loads(item) for item in raw_items]
+            except Exception:
+                self.backend_mode = "memory_fallback"
         return await self.memory_store.get_recent(session_id, limit=limit)
 
     async def close(self) -> None:

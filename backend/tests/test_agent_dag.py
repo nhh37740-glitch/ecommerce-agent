@@ -1,4 +1,4 @@
-"""全链路测试：原生异步 DAG、五模块协同、冲突裁决、语义缓存、冷却抑制、超时降级与 MCP 工具。"""
+"""全链路测试：原生异步 DAG、五模块协同、冲突裁决、语义缓存、冷却抑制、实时流式与 MCP 工具。"""
 
 import asyncio
 import json
@@ -111,16 +111,8 @@ async def test_compliance_rewrites_prohibited_words_in_pipeline() -> None:
     assert "全网最低价" in result.debug.compliance_hits
 
 
-async def test_semantic_cache_hit_and_cooldown_suppression() -> None:
+async def test_semantic_cache_hit_and_cooldown_re_arbitration() -> None:
     orchestrator = ContentAgentOrchestrator(storage=DualModeStorage(redis_url=""))
-    payload = AgentInput.model_validate(SAMPLE_INPUT)
-
-    first = await orchestrator.decide(payload, session_id="s-cache")
-    second = await orchestrator.decide(payload, session_id="s-cache")
-    assert first.trace.cache_hit is False
-    assert second.trace.cache_hit is True
-
-    # 同一话题但只有 1 条非刷屏弹幕且 bypass_cache=True 时，应触发冷却降权
     non_burst_payload = AgentInput.model_validate(
         {
             **SAMPLE_INPUT,
@@ -130,13 +122,58 @@ async def test_semantic_cache_hit_and_cooldown_suppression() -> None:
             },
         }
     )
-    third = await orchestrator.decide(
-        non_burst_payload,
+
+    # 1) 同会话首次非刷屏请求：未命中缓存，正常输出
+    first = await orchestrator.decide(non_burst_payload, session_id="s-cache")
+    assert first.trace.cache_hit is False
+    assert first.debug.cooldown_suppressed is False
+
+    # 2) 同会话再次发送相同请求：即使命中语义缓存，也必须重新执行会话冷却降权
+    second = await orchestrator.decide(non_burst_payload, session_id="s-cache")
+    assert second.trace.cache_hit is True
+    assert second.debug.cooldown_suppressed is True
+    assert "冷却期" in second.output.directive.trigger_reason
+
+    # 3) 跨会话请求同一内容：命中缓存但不受 s-cache 会话冷却污染
+    third = await orchestrator.decide(non_burst_payload, session_id="s-fresh")
+    assert third.trace.cache_hit is True
+    assert third.debug.cooldown_suppressed is False
+
+    # 4) 从 1 条升级到 3 条刷屏消息时，缓存必须区分刷屏状态而不是返回低优旧缓存
+    burst_res = await orchestrator.decide(
+        AgentInput.model_validate(SAMPLE_INPUT),
         session_id="s-cache",
-        bypass_cache=True,
     )
-    assert third.debug.cooldown_suppressed is True
-    assert "冷却期" in third.output.directive.trigger_reason
+    assert burst_res.trace.cache_hit is False
+    assert burst_res.output.directive.priority == "高"
+
+
+async def test_decide_stream_emits_steps_incrementally() -> None:
+    gate = asyncio.Event()
+
+    class GatedLlm(MockRuleLlmClient):
+        async def generate_draft(self, payload: AgentInput, **kwargs):  # type: ignore[override]
+            await gate.wait()
+            return await super().generate_draft(payload, **kwargs)
+
+    orchestrator = ContentAgentOrchestrator(
+        storage=DualModeStorage(redis_url=""),
+        llm_client=GatedLlm(),
+        node_timeout_seconds=2.0,
+    )
+    stream = orchestrator.decide_stream(
+        AgentInput.model_validate(SAMPLE_INPUT),
+        session_id="s-stream",
+    )
+    first_event = await asyncio.wait_for(anext(stream), timeout=0.5)
+    assert first_event["event"] == "step"
+    assert first_event["node"] == "context_engineering"
+
+    gate.set()
+    events = [first_event]
+    async for ev in stream:
+        events.append(ev)
+    assert events[-1]["event"] == "result"
 
 
 async def test_node_timeout_triggers_graceful_fallback() -> None:

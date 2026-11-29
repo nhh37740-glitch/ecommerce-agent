@@ -1,4 +1,4 @@
-"""去重型框架的原生 asyncio 并行 DAG 编排器（支持流式节点透出、超时降级与 Checkpoint）。"""
+"""去重型框架的原生 asyncio 并行 DAG 编排器（支持实时流式透出、超时降级与 Checkpoint）。"""
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -60,7 +60,7 @@ class DecisionResult(BaseModel):
 
 
 class ContentAgentOrchestrator:
-    """原生 asyncio 并行 DAG 决策中枢（含缓存、双模记忆、Skills 与合规闭环）。"""
+    """原生 asyncio 并行 DAG 决策中枢（含会话无关语义缓存与实时冷却重裁决）。"""
 
     def __init__(
         self,
@@ -112,13 +112,13 @@ class ContentAgentOrchestrator:
         *,
         session_id: str,
         bypass_cache: bool,
-        event_sink: list[dict[str, Any]] | None = None,
+        event_queue: asyncio.Queue[dict[str, Any] | None] | None = None,
     ) -> DecisionResult:
         trace = TraceContext()
 
         def emit(step_name: str, detail: str, duration_ms: float) -> None:
-            if event_sink is not None:
-                event_sink.append(
+            if event_queue is not None:
+                event_queue.put_nowait(
                     {
                         "event": "step",
                         "run_id": trace.run_id,
@@ -138,46 +138,7 @@ class ContentAgentOrchestrator:
         )
         emit("context_engineering", context.compressed_summary, ctx_span.duration_ms)
 
-        # 2. Semantic Cache Check
-        sig = build_semantic_signature(payload)
-        cache_start = perf_counter()
-        if not bypass_cache:
-            cached = await self.storage.get_cached_decision(sig)
-            if cached is not None:
-                trace.cache_hit = True
-                cache_span = trace.record_span("semantic_cache_lookup", cache_start, detail="hit")
-                emit(
-                    "semantic_cache_lookup",
-                    "语义缓存命中，直接复用合规提词",
-                    cache_span.duration_ms,
-                )
-                final_trace = trace.build_trace()
-                await self.storage.memory_store.save_trace(final_trace)
-                return DecisionResult(
-                    output=cached,
-                    trace=final_trace,
-                    debug=DecisionDebug(
-                        storage_mode=self.storage.backend_mode,
-                        llm_provider=self.llm.provider_name,
-                        context_summary=context.compressed_summary,
-                        raw_danmaku_count=context.raw_message_count,
-                        unique_danmaku_count=context.unique_message_count,
-                        tokens_loaded=0,
-                        tokens_saved=sum(
-                            m.estimated_tokens for m in self.skill_registry.list_metadata()
-                        ),
-                        cooldown_suppressed=False,
-                        conflict_detected=False,
-                        conflict_detail="语义缓存命中",
-                        scores={},
-                        compliance_hits=[],
-                        draft_before_compliance=cached.directive.suggested_script,
-                    ),
-                )
-        cache_span = trace.record_span("semantic_cache_lookup", cache_start, detail="miss")
-        emit("semantic_cache_lookup", "缓存未命中，进入并行推理 DAG", cache_span.duration_ms)
-
-        # 3. Parallel Fan-Out: Interaction Analysis || Structure Engine (with timeout fallback)
+        # 2. Parallel Fan-Out: Interaction Analysis || Structure Engine (always runs <1ms)
         interaction, structure = await asyncio.gather(
             self._run_node(
                 trace,
@@ -216,7 +177,89 @@ class ContentAgentOrchestrator:
             trace.build_trace().spans[-1].duration_ms,
         )
 
-        # 4. Progressive Skill Loading
+        # 3. Decision Hub Arbitration (evaluates session cooldown freshly on every request)
+        hub_start = perf_counter()
+        hub_plan = self.decision_hub.arbitrate(
+            context=context,
+            interaction=interaction,
+            structure=structure,
+        )
+        hub_span = trace.record_span(
+            "decision_hub",
+            hub_start,
+            detail=f"priority={hub_plan.priority}, conflict={hub_plan.conflict.detected}",
+        )
+        emit("decision_hub", hub_plan.conflict.resolution, hub_span.duration_ms)
+
+        # 4. Semantic Cache Check (skips LLM generation while keeping fresh session arbitration)
+        sig = build_semantic_signature(payload, burst_threshold=self.rules.burst_threshold)
+        cache_start = perf_counter()
+        cached: AgentOutput | None = None
+        if not bypass_cache:
+            cached = await self.storage.get_cached_decision(sig)
+        if cached is not None:
+            trace.cache_hit = True
+            cache_span = trace.record_span("semantic_cache_lookup", cache_start, detail="hit")
+            emit(
+                "semantic_cache_lookup",
+                "语义缓存命中，复用合规话术并应用当前会话冷却策略",
+                cache_span.duration_ms,
+            )
+            re_arbitrated_output = AgentOutput(
+                提词指令=TeleprompterDirective(
+                    优先级=hub_plan.priority,
+                    建议话术=cached.directive.suggested_script,
+                    动作建议=cached.directive.action_suggestion,
+                    触发原因=hub_plan.trigger_reason,
+                    合规检查=cached.directive.compliance_check,
+                )
+            )
+            if interaction.top_topic:
+                await self.storage.append_history(
+                    session_id,
+                    {
+                        "topic": interaction.top_topic,
+                        "timestamp": time(),
+                        "priority": hub_plan.priority,
+                    },
+                )
+            final_trace = trace.build_trace()
+            await self.storage.memory_store.save_trace(final_trace)
+            return DecisionResult(
+                output=re_arbitrated_output,
+                trace=final_trace,
+                debug=DecisionDebug(
+                    storage_mode=self.storage.backend_mode,
+                    llm_provider=self.llm.provider_name,
+                    context_summary=context.compressed_summary,
+                    raw_danmaku_count=context.raw_message_count,
+                    unique_danmaku_count=context.unique_message_count,
+                    tokens_loaded=0,
+                    tokens_saved=sum(
+                        m.estimated_tokens for m in self.skill_registry.list_metadata()
+                    ),
+                    cooldown_suppressed=hub_plan.cooldown_suppressed,
+                    conflict_detected=hub_plan.conflict.detected,
+                    conflict_detail=hub_plan.conflict.resolution,
+                    scores={
+                        "interaction": hub_plan.scores.interaction_score,
+                        "structure": hub_plan.scores.structure_score,
+                        "sentiment": hub_plan.scores.sentiment_score,
+                        "conversion": hub_plan.scores.conversion_score,
+                        "total": hub_plan.scores.total_score,
+                    },
+                    compliance_hits=[],
+                    draft_before_compliance=cached.directive.suggested_script,
+                ),
+            )
+        cache_span = trace.record_span("semantic_cache_lookup", cache_start, detail="miss")
+        emit(
+            "semantic_cache_lookup",
+            "缓存未命中，进入渐进 Skill 加载与生成",
+            cache_span.duration_ms,
+        )
+
+        # 5. Progressive Skill Loading
         skill_start = perf_counter()
         skill_intents = list(interaction.intents)
         if structure.low_conversion_alert or structure.promo_urgency:
@@ -238,20 +281,6 @@ class ContentAgentOrchestrator:
             f"按需加载 {trace.loaded_skills}（节省 {skill_selection.tokens_saved} tokens）",
             skill_span.duration_ms,
         )
-
-        # 5. Decision Hub Arbitration
-        hub_start = perf_counter()
-        hub_plan = self.decision_hub.arbitrate(
-            context=context,
-            interaction=interaction,
-            structure=structure,
-        )
-        hub_span = trace.record_span(
-            "decision_hub",
-            hub_start,
-            detail=f"priority={hub_plan.priority}, conflict={hub_plan.conflict.detected}",
-        )
-        emit("decision_hub", hub_plan.conflict.resolution, hub_span.duration_ms)
 
         # 6. Selling Point & Script Generation
         conflict_note = hub_plan.conflict.resolution if hub_plan.conflict.detected else ""
@@ -304,7 +333,7 @@ class ContentAgentOrchestrator:
             )
         )
 
-        # 8. Persist Checkpoint, Session Cooldown Memory & Semantic Cache
+        # 8. Persist Checkpoint, Session Cooldown Memory & Session-Independent Cache Template
         persist_start = perf_counter()
         await self.storage.memory_store.save_checkpoint(
             trace.run_id,
@@ -324,7 +353,33 @@ class ContentAgentOrchestrator:
                     "priority": hub_plan.priority,
                 },
             )
-        await self.storage.set_cached_decision(sig, output, ttl_seconds=30)
+        # 写入缓存时不把会话冷却降权固化进公共缓存，跨会话复用时由第 3 步重新裁决优先级。
+        cache_payload = output
+        if hub_plan.cooldown_suppressed:
+            base_plan = self.decision_hub.arbitrate(
+                context=context.__class__(
+                    session_id=context.session_id,
+                    raw_message_count=context.raw_message_count,
+                    unique_message_count=context.unique_message_count,
+                    deduplicated_messages=context.deduplicated_messages,
+                    recent_topics=[],
+                    cooldown_topics=set(),
+                    stage_progress_ratio=context.stage_progress_ratio,
+                    compressed_summary=context.compressed_summary,
+                ),
+                interaction=interaction,
+                structure=structure,
+            )
+            cache_payload = AgentOutput(
+                提词指令=TeleprompterDirective(
+                    优先级=base_plan.priority,
+                    建议话术=compliance_result.safe_text,
+                    动作建议=draft.action_cue,
+                    触发原因=base_plan.trigger_reason,
+                    合规检查=compliance_result.status,
+                )
+            )
+        await self.storage.set_cached_decision(sig, cache_payload, ttl_seconds=30)
         trace.record_span(
             "memory_and_cache_persist",
             persist_start,
@@ -381,21 +436,45 @@ class ContentAgentOrchestrator:
         session_id: str = "default",
         bypass_cache: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
-        """流式输出 DAG 各执行阶段事件与最终决策结果（供 SSE 接口消费）。"""
-        events: list[dict[str, Any]] = []
-        result = await self._execute_dag(
-            payload,
-            session_id=session_id,
-            bypass_cache=bypass_cache,
-            event_sink=events,
-        )
-        for item in events:
-            yield item
-        yield {
-            "event": "result",
-            "run_id": result.trace.run_id,
-            "data": result.model_dump(by_alias=True),
-        }
+        """在 DAG 执行过程中实时流式产出各阶段事件，最终输出完整结果（支持取消与异常透传）。"""
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        async def _runner() -> None:
+            try:
+                result = await self._execute_dag(
+                    payload,
+                    session_id=session_id,
+                    bypass_cache=bypass_cache,
+                    event_queue=queue,
+                )
+                await queue.put(
+                    {
+                        "event": "result",
+                        "run_id": result.trace.run_id,
+                        "data": result.model_dump(by_alias=True),
+                    }
+                )
+            except BaseException as exc:
+                await queue.put({"event": "error", "error": exc})
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(_runner())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                if item.get("event") == "error":
+                    raise item["error"]
+                yield item
+        finally:
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
 
 __all__ = [
