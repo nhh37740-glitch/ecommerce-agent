@@ -16,11 +16,11 @@ async def test_health_endpoint() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "service": "content-agent-api",
-        "version": "0.1.0",
-    }
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["service"] == "content-agent-api"
+    assert body["version"] == "0.1.0"
+    assert body["prohibited_word_count"] >= 120
 
 
 async def test_mcp_server_registers_capabilities_tool() -> None:

@@ -112,3 +112,6 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str = "content-agent-api"
     version: str = "0.1.0"
+    storage_mode: str = "memory_fallback"
+    llm_provider: str = "mock"
+    prohibited_word_count: int = 0
