@@ -147,6 +147,63 @@ async def test_semantic_cache_hit_and_cooldown_re_arbitration() -> None:
     assert burst_res.trace.cache_hit is False
     assert burst_res.output.directive.priority == "高"
 
+    # 5) 等频话题顺序反转与跨越转场阈值时，严禁误命中旧话题/旧节奏缓存
+    oily_first = AgentInput.model_validate(
+        {
+            **SAMPLE_INPUT,
+            "弹幕数据": {
+                "最近30秒消息": ["油皮能用吗？", "干皮能用吗？"],
+                "情绪分析": {"高频词": {}, "负面反馈": []},
+            },
+        }
+    )
+    dry_first = AgentInput.model_validate(
+        {
+            **SAMPLE_INPUT,
+            "弹幕数据": {
+                "最近30秒消息": ["干皮能用吗？", "油皮能用吗？"],
+                "情绪分析": {"高频词": {}, "负面反馈": []},
+            },
+        }
+    )
+    r_oily = await orchestrator.decide(oily_first, session_id="s-topic-1")
+    r_dry = await orchestrator.decide(dry_first, session_id="s-topic-2")
+    assert r_dry.trace.cache_hit is False
+    assert "油皮" in r_oily.output.directive.trigger_reason
+    assert "干皮" in r_dry.output.directive.trigger_reason
+
+    before_trans = AgentInput.model_validate(
+        {
+            **SAMPLE_INPUT,
+            "直播状态": {
+                "当前阶段": "产品讲解期",
+                "已直播时长": 2800,
+                "计划总时长": 3600,
+                "当前产品": "精华液_sku_12345",
+            },
+            "弹幕数据": {
+                "最近30秒消息": [],
+                "情绪分析": {"高频词": {}, "负面反馈": []},
+            },
+        }
+    )
+    after_trans = AgentInput.model_validate(
+        {
+            **before_trans.model_dump(by_alias=True),
+            "直播状态": {
+                "当前阶段": "产品讲解期",
+                "已直播时长": 2820,
+                "计划总时长": 3600,
+                "当前产品": "精华液_sku_12345",
+            },
+        }
+    )
+    r_before = await orchestrator.decide(before_trans, session_id="s-trans-1")
+    r_after = await orchestrator.decide(after_trans, session_id="s-trans-2")
+    assert r_before.trace.cache_hit is False
+    assert r_after.trace.cache_hit is False
+    assert "痛点答疑期" in r_after.output.directive.trigger_reason
+
 
 async def test_decide_stream_emits_steps_incrementally() -> None:
     gate = asyncio.Event()

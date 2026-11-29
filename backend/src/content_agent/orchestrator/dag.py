@@ -192,7 +192,15 @@ class ContentAgentOrchestrator:
         emit("decision_hub", hub_plan.conflict.resolution, hub_span.duration_ms)
 
         # 4. Semantic Cache Check (skips LLM generation while keeping fresh session arbitration)
-        sig = build_semantic_signature(payload, burst_threshold=self.rules.burst_threshold)
+        sig = build_semantic_signature(
+            payload,
+            burst_threshold=self.rules.burst_threshold,
+            top_topic=interaction.top_topic,
+            is_burst=interaction.is_burst,
+            should_prepare_transition=structure.should_prepare_transition,
+            promo_urgency=structure.promo_urgency,
+            conflict_detected=hub_plan.conflict.detected,
+        )
         cache_start = perf_counter()
         cached: AgentOutput | None = None
         if not bypass_cache:

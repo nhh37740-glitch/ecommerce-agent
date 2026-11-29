@@ -12,25 +12,33 @@ from redis.asyncio import Redis
 from content_agent.schemas import AgentInput, AgentOutput, DecisionTrace
 
 
-def build_semantic_signature(payload: AgentInput, burst_threshold: int = 3) -> str:
-    """构建包含阶段、SKU、进度分桶、转化率、刷屏状态与词频计数的缓存签名。"""
+def build_semantic_signature(
+    payload: AgentInput,
+    *,
+    burst_threshold: int = 3,
+    top_topic: str = "",
+    is_burst: bool | None = None,
+    should_prepare_transition: bool = False,
+    promo_urgency: bool = False,
+    conflict_detected: bool = False,
+) -> str:
+    """构建包含完整决策边界（阶段/SKU/焦点话题/刷屏/转场/促单/冲突）的缓存签名。"""
     messages = [m.strip() for m in payload.danmaku_data.recent_30s_messages if m.strip()]
     msg_counts = Counter(messages)
     hot_counts = payload.danmaku_data.sentiment_analysis.hot_keywords
     max_mentions = max(
         [0, *msg_counts.values(), *hot_counts.values()],
     )
-    burst_flag = "burst1" if max_mentions >= burst_threshold else "burst0"
+    burst_val = is_burst if is_burst is not None else (max_mentions >= burst_threshold)
 
-    ratio = payload.live_state.elapsed_seconds / payload.live_state.planned_duration_seconds
-    progress_quartile = min(3, int(ratio * 4))
     hot_part = ",".join(f"{k}:{v}" for k, v in sorted(hot_counts.items()))
     msg_part = "/".join(f"{k}:{v}" for k, v in sorted(msg_counts.items())[:6])
 
     return (
         f"{payload.live_state.current_stage}|{payload.product_data.sku_id}|"
-        f"q{progress_quartile}|{burst_flag}|{payload.backend_metrics.conversion_rate}|"
-        f"{hot_part}|{msg_part}"
+        f"topic={top_topic}|burst={int(burst_val)}|trans={int(should_prepare_transition)}|"
+        f"promo={int(promo_urgency)}|conflict={int(conflict_detected)}|"
+        f"{payload.backend_metrics.conversion_rate}|{hot_part}|{msg_part}"
     )
 
 
@@ -49,9 +57,9 @@ def _jaccard(left: set[str], right: set[str]) -> float:
 
 
 def _signature_header(signature: str) -> tuple[str, ...]:
-    """提取必须严格一致的决策边界前缀（阶段/SKU/进度分桶/刷屏状态/转化率）。"""
-    parts = signature.split("|", 5)
-    return tuple(parts[:5])
+    """提取必须严格一致的决策边界前缀（阶段/SKU/焦点话题/刷屏/转场/促单/冲突）。"""
+    parts = signature.split("|", 7)
+    return tuple(parts[:7])
 
 
 @dataclass
@@ -81,7 +89,7 @@ class InMemorySemanticCache:
             return self._items[key].output
 
         header = _signature_header(key)
-        if len(header) < 5:
+        if len(header) < 7:
             return None
         query_grams = _char_bigrams(key)
 
