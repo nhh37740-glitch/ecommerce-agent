@@ -1,0 +1,33 @@
+version: "1.0"
+burst_threshold: 3
+cooldown_seconds: 20
+stage_transition_ratio: 0.78
+low_conversion_threshold: 2.0
+low_ctr_threshold: 5.0
+
+stage_weights:
+  开场引流期: 0.75
+  产品讲解期: 0.85
+  痛点答疑期: 0.90
+  福利促单期: 0.95
+  尾声复盘期: 0.70
+
+priority_thresholds:
+  high: 75.0
+  medium: 45.0
+
+scoring_weights:
+  burst_bonus: 35.0
+  question_per_mention: 10.0
+  negative_sentiment_boost: 22.0
+  purchase_intent_boost: 25.0
+  stage_urgency_boost: 24.0
+  low_conversion_boost: 18.0
+
+conflict_policies:
+  # 当结构引擎建议进入促单/下一阶段，但互动模块检测到刷屏或高频未解疑虑时：
+  # qa_first: 优先答疑打消顾虑
+  # merge_qa_then_promo: 先简短答疑回应高频痛点，再顺势收口促单
+  # promo_first: 强制优先促单
+  stage_promo_vs_high_freq_qa: "merge_qa_then_promo"
+  price_objection_vs_promo: "value_anchor_then_offer"
