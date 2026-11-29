@@ -1,67 +1,72 @@
 # ContentAgent 直播电商智能提词辅助 Agent
 
-面向直播电商场景的多源融合智能提词辅助 Agent（需求定义见 [Discussion #5](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/5)，架构设计见 [Discussion #8](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/8)）。
+面向直播电商场景的多源融合智能提词辅助 Agent（需求定义见 [Discussion #5](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/5)，业务拆解与技术选型见 [Discussion #8](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/8)，面试八股映射见 [Discussion #9](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/9)）。
 
-当前处于 **M1.1 工程骨架阶段**：已完成技术选型、基础输入输出 Pydantic 契约、核心协议接口、最小 FastMCP 工具注册、Trace 追踪上下文、`GET /health` 健康检查接口及三栏 React 预览壳层；五大业务决策模块与自动化 Eval 评测将在后续原子 Issue 中逐步落地。
+已完成 **M1 完整功能与文档交付**：五大核心业务模块、原生 `asyncio` 并行 DAG、Context Engineering、5 个渐进加载 SOP Skill、126 词 Aho-Corasick 广告法合规护栏、`MCPServer` 4 个标准工具、Redis/内存双模缓存、FastAPI REST/SSE/A2A 接口、CLI Demo、React 三栏实时工作台，以及纳入 CI 的 24 场景自动化 Eval 评测体系。
+
+## 24 场景 Eval 实测表现
+
+在 Mock 规则路径 + 内存双模下，通过 `uv run python -m content_agent.harness.eval` 实测：
+
+- **全用例通过率**：`24/24 (100.0%)`
+- **优先级 / 意图 / 冲突裁决准确率**：`100.0%` / `100.0%` / `100.0%`
+- **广告法违禁词拦截/改写召回率**：`100.0%`（内置 126 条违禁词）
+- **渐进 Skills 平均节省 Token（缓存未命中路径）**：`569.7 tokens/req`
+- **端到端决策延迟（Mock 规则路径）**：P50 `0.374 ms` / P95 `0.515 ms`
 
 ## 目录结构
 
 ```text
 .
-├── backend/                # Python 3.12 原生异步 Agent 后端（uv + FastAPI + FastMCP）
+├── backend/                # Python 3.12 原生异步 Agent 后端（uv + FastAPI + MCPServer）
+│   ├── evals/              # 24 场景自动化 Eval 金标数据集
 │   ├── src/content_agent/
-│   │   ├── api/            # FastAPI 应用与 /health 接口
-│   │   ├── harness/        # run_id Trace 追踪上下文（后续扩展自动化 Eval）
-│   │   ├── mcp_server/     # FastMCP 标准工具暴露层
-│   │   ├── skills/         # 渐进加载直播 SOP Skill 元数据
-│   │   ├── protocols.py    # 五大核心模块与双模存储 Protocol 接口
-│   │   └── schemas.py      # 对齐直播状态/弹幕/商品/后台/提词指令的 Pydantic v2 模型
-│   └── tests/              # pytest 契约与接口测试
-├── web/                    # React 19 + TypeScript + Vite + Tailwind CSS v4 工作台
-├── docs/                   # 仓库配置与工程文档
+│   │   ├── api/            # FastAPI REST / SSE / A2A 接口
+│   │   ├── configs/        # 违禁词库（126 词）、决策规则、商品库与 5 个 Skill YAML
+│   │   ├── context/        # 30s 弹幕滑动窗口去重与冷却管理
+│   │   ├── harness/        # run_id 全链路 Trace 与自动化 Eval 评测
+│   │   ├── llm/            # 零密钥规则客户端 + OpenAI 兼容 JSON 自愈客户端
+│   │   ├── mcp_server/     # MCPServer 4 工具暴露层
+│   │   ├── modules/        # 五大核心业务模块（结构/互动/卖点/AC护栏/决策融合）
+│   │   ├── orchestrator/   # 原生 asyncio 并行 DAG 编排器（含流式队列与 Checkpoint）
+│   │   ├── skills/         # Skills 渐进加载注册表
+│   │   └── storage/        # Redis / 本地内存自动降级双模缓存与会话记忆
+│   └── tests/              # 24 项 pytest 单元、集成、SSE 与 Eval 门禁测试
+├── web/                    # React 19 + TypeScript + Vite + Tailwind CSS v4 三栏提词工作台
+├── docs/
+│   ├── architecture.md     # 系统架构设计、Mermaid 流转图与 Eval 实测报告
+│   ├── api.md              # REST / SSE / A2A / MCP 接口契约文档
+│   ├── deployment.md       # 部署说明、CLI/Web 演示步骤与 2 分钟录屏脚本
+│   └── repository-setup.md # 仓库主线保护与 CI 说明
 ├── docker-compose.yml      # 可选本地 Redis Stack 容器配置
 └── .env.example            # 环境变量示例（不含真实凭据）
 ```
 
-## 技术栈
-
-- **后端编排与服务**：Python 3.12（`uv`）、原生 `asyncio` DAG 调度、`FastAPI`、`Pydantic v2`、`mcp`（`FastMCP`）、`PyYAML`、`httpx`、`redis`（无 Redis 时预留内存降级）。
-- **前端工作台**：React 19、TypeScript、Vite 7、Tailwind CSS v4。
-- **质量与工程化**：`ruff`、`pytest`、`pytest-asyncio`、`tsc --noEmit`、`vite build`、GitHub Actions `ci-gate`。
-
-## 本地开发与检查
+## 快速启动与检查
 
 ```bash
-# 1. 可选：启动本地 Redis Stack
-docker compose up -d
-
-# 2. 后端安装依赖与测试（在 backend/ 目录）
+# 后端检查与 24 场景 Eval（在 backend/ 目录）
 uv sync --group dev
 uv run ruff check .
-uv run pytest
+uv run pytest -v
+uv run python -m content_agent.harness.eval
+uv run content-agent-demo --scenario oily_skin_burst
 
-# 3. 前端安装依赖与构建（在 web/ 目录）
-npm install
+# 启动前后端联调（分别在 backend/ 与 web/ 目录）
+uv run uvicorn content_agent.api.app:app --reload --port 8000
+npm install && npm run dev
+
+# 前端静态检查与构建（在 web/ 目录）
 npm run typecheck
 npm run build
 
-# 4. 仓库合规检查（仓库根目录）
+# 仓库合规检查（仓库根目录）
 python .github/scripts/check_repository.py
 ```
 
-## 开发协作
+## 开发协作与文档
 
-1. 从最新的 `main` 创建 `feature/<名称>`、`fix/<名称>`、`docs/<名称>` 或 `chore/<名称>` 分支。
-2. 及时在 [GitHub Discussions](https://github.com/nhh37740-glitch/ecommerce-agent/discussions) 讨论业务拆解、技术栈选型、PR 复盘与面试八股沉淀。
-3. 一个原子 Issue 对应一个 PR，PR 首行写 `Closes #N` 或 `Fixes #N`。
-4. 提交 PR 后评论 `@codex review`，待审查通过且 `ci-gate` 全部通过后以 Squash 方式合并。
-
-## 文档与配置
-
-- [贡献指南](CONTRIBUTING.md)
-- [Agent 协作规则](AGENTS.md)
-- [安全问题报告](SECURITY.md)
-- [仓库配置说明](docs/repository-setup.md)
-- [持续集成工作流](.github/workflows/ci.yml)
+- [架构设计文档](docs/architecture.md) · [API 接口文档](docs/api.md) · [部署与演示说明](docs/deployment.md)
+- [Agent 协作规则](AGENTS.md) · [贡献指南](CONTRIBUTING.md) · [安全问题报告](SECURITY.md) · [仓库配置说明](docs/repository-setup.md)
 
 服务器连接记录保存在本地 `SERVER_INFO.md`，由 Git 忽略。仓库不包含真实服务器凭据。

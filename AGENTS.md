@@ -2,16 +2,17 @@
 
 ## 项目状态
 
-这是 **ContentAgent（直播电商智能提词辅助 Agent）** 仓库。需求来源见 [Discussion #5](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/5)，业务拆解与 M1 技术栈选型见 [Discussion #8](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/8)，面试八股映射见 [Discussion #9](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/9)。当前处于 M1.1 工程骨架阶段，仅包含配置、基础数据契约、协议接口与健康检查；五大核心业务模块尚未实现，不要将规划中的功能描述成已实现。
+这是 **ContentAgent（直播电商智能提词辅助 Agent）** 仓库。需求来源见 [Discussion #5](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/5)，业务拆解与 M1 技术栈选型见 [Discussion #8](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/8)，面试八股与实测指标见 [Discussion #9](https://github.com/nhh37740-glitch/ecommerce-agent/discussions/9)。当前已完成 **M1 全部核心功能与交付文档**（五大业务模块、原生 `asyncio` DAG、Context/Skills/MCP/A2A、126 词 Aho-Corasick 护栏、24 场景 Eval 评测及 React 三栏工作台），并通过 24 项 `pytest` 与 CI 门禁。
 
 ## 技术选型与目录结构
 
-- `backend/`：Python 3.12（`uv` 管理），采用去重型框架的原生 `asyncio` DAG 编排、`FastAPI`（REST + SSE）、`Pydantic v2` 结构化输出、`mcp`（`FastMCP`）标准工具层，以及 Context Engineering、Skills 渐进加载、确定性 Guardrails 合规护栏和 Harness Trace/Eval 体系；支持 Redis 缓存与无 Redis 内存降级双模。
+- `backend/`：Python 3.12（`uv` 管理），采用去重型框架的原生 `asyncio` 并行 DAG 编排、`FastAPI`（REST + SSE + A2A）、`Pydantic v2` 结构化输出、`mcp` v2（`MCPServer`）标准工具层、Context Engineering、Skills 渐进加载、Aho-Corasick 确定性 Guardrails 合规护栏和 Harness Trace/Eval 体系；支持 Redis 缓存与无 Redis 内存自动降级双模。
 - `web/`：React 19 + TypeScript + Vite + Tailwind CSS v4 三栏直播中控与提词工作台。
+- `docs/`：`architecture.md`、`api.md`、`deployment.md`、`repository-setup.md`。
 - `docker-compose.yml`：可选本地 Redis Stack 服务。
 - 常用检查命令：
   - 仓库合规检查：`python .github/scripts/check_repository.py`
-  - 后端检查（`backend/` 目录）：`uv run ruff check .`、`uv run pytest`
+  - 后端检查（`backend/` 目录）：`uv run ruff check .`、`uv run pytest`、`uv run python -m content_agent.harness.eval`
   - 前端检查（`web/` 目录）：`npm run typecheck`、`npm run build`
 
 ## Discussions 沉淀规范（强制）

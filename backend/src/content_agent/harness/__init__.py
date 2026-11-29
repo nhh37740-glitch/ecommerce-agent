@@ -1,4 +1,4 @@
-"""Harness 可观测性 Trace 上下文骨架。"""
+"""Harness 可观测性 Trace 上下文包。"""
 
 from time import perf_counter
 from uuid import uuid4
@@ -42,3 +42,6 @@ class TraceContext:
             loaded_skills=list(self.loaded_skills),
             spans=list(self._spans),
         )
+
+
+__all__ = ["TraceContext"]
