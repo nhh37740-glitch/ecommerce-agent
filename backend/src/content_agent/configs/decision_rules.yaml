@@ -13,8 +13,8 @@ stage_weights:
   尾声复盘期: 0.70
 
 priority_thresholds:
-  high: 75.0
-  medium: 45.0
+  high: 64.0
+  medium: 36.0
 
 scoring_weights:
   burst_bonus: 35.0

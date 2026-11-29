@@ -11,7 +11,7 @@ _INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("comparison", ("大牌", "对比", "区别", "比怎么样", "平替")),
     ("sample_request", ("小样", "试用", "赠品", "正装")),
     ("purchase_intent", ("怎么买", "拍下", "链接", "下单", "已拍", "抢", "库存", "几号")),
-    ("question", ("能用吗", "适合", "成分", "怎么用", "效果", "油皮", "干皮", "敏感肌", "？", "?")),
+    ("question", ("能用吗", "适合", "成分", "怎么用", "效果", "油皮", "干皮", "敏感肌")),
 )
 
 _TOPIC_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -44,6 +44,8 @@ def _classify_message_intents(text: str) -> list[str]:
     for intent, keywords in _INTENT_KEYWORDS:
         if any(kw in text for kw in keywords):
             matched.append(intent)
+    if not matched and ("？" in text or "?" in text):
+        matched.append("question")
     return matched or ["general"]
 
 

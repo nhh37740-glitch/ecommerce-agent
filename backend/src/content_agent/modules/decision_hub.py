@@ -41,6 +41,18 @@ class HubPlan:
     scores: ScoreBreakdown
 
 
+_QA_OR_OBJECTION_INTENTS = frozenset(
+    {
+        "question",
+        "ingredient",
+        "skin_type",
+        "sample_request",
+        "negative_price",
+        "comparison",
+    }
+)
+
+
 class RuleDecisionHub:
     """基于可配置 YAML 权重与冲突策略的决策融合中枢。"""
 
@@ -86,11 +98,16 @@ class RuleDecisionHub:
             2,
         )
 
-        # 检测模块间冲突：结构引擎要求促单/转场 vs 互动模块出现高频答疑或价格异议。
-        has_qa_need = bool(interaction.top_topic) and (
-            interaction.is_burst
-            or interaction.top_count >= 2
-            or interaction.has_negative_feedback
+        # 检测冲突：结构引擎要求促单/转场 vs 互动模块出现高频答疑或价格异议（排除纯下单意向）。
+        has_qa_intent = bool(set(interaction.intents) & _QA_OR_OBJECTION_INTENTS)
+        has_qa_need = (
+            bool(interaction.top_topic)
+            and has_qa_intent
+            and (
+                interaction.is_burst
+                or interaction.top_count >= 2
+                or interaction.has_negative_feedback
+            )
         )
         conflict_detected = structure.promo_urgency and has_qa_need
         policy = self._rules.conflict_policies.stage_promo_vs_high_freq_qa
