@@ -62,10 +62,57 @@ jobs:
       - name: Check repository files
         run: python3 .github/scripts/check_repository.py
 
+  backend-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: uv sync --frozen --group dev
+      - name: Lint backend
+        run: uv run ruff check .
+      - name: Test backend
+        run: uv run pytest
+
+  web-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Typecheck frontend
+        run: npm run typecheck
+      - name: Build frontend
+        run: npm run build
+
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [pr-policy, repository-checks]
+    needs: [pr-policy, repository-checks, backend-checks, web-checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -73,11 +120,15 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       POLICY_RESULT: ${{ needs.pr-policy.result }}
       REPOSITORY_RESULT: ${{ needs.repository-checks.result }}
+      BACKEND_RESULT: ${{ needs.backend-checks.result }}
+      WEB_RESULT: ${{ needs.web-checks.result }}
     steps:
       - name: Require successful checks
         shell: bash
         run: |
           test "$REPOSITORY_RESULT" = success
+          test "$BACKEND_RESULT" = success
+          test "$WEB_RESULT" = success
           if [[ "$EVENT_NAME" == pull_request ]]; then
             test "$POLICY_RESULT" = success
           else
