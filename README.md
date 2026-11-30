@@ -4,6 +4,12 @@
 
 已完成 **M1 完整功能与文档交付**：五大核心业务模块、原生 `asyncio` 并行 DAG、Context Engineering、5 个渐进加载 SOP Skill、126 词 Aho-Corasick 广告法合规护栏、`MCPServer` 4 个标准工具、Redis/内存双模缓存、FastAPI REST/SSE/A2A 接口、CLI Demo、React 三栏实时工作台，以及纳入 CI 的 24 场景自动化 Eval 评测体系。
 
+## Web 提词工作台预览
+
+三栏直播中控与提词工作台（左栏：直播间模拟与 Aho-Corasick 违禁词测试；中栏：原生 DAG Trace、渐进 Skills 省 Token 与冲突裁决透视；右栏：高对比度主播大屏提词卡与已口播记录）：
+
+![ContentAgent 直播电商智能提词三栏工作台](docs/assets/web-workbench.png)
+
 ## 24 场景 Eval 实测表现
 
 在 Mock 规则路径 + 内存双模下，通过 `uv run python -m content_agent.harness.eval` 实测：
